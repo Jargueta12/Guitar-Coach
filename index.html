@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10131b">
+<title>Guitar Coach — Note Detector</title>
+<style>
+:root{color-scheme:dark;--bg:#10131b;--panel:#1a2030;--muted:#aab3c5;--text:#f5f7fb;--accent:#75d6a3;--line:#30394d;--warn:#f4c46a}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top,#202b3d 0,#10131b 55%);color:var(--text);font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh}
+main{width:min(760px,100%);margin:auto;padding:24px 18px 48px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:24px}
+.brand{font-weight:800;letter-spacing:.3px;font-size:19px}.tag{font-size:12px;color:var(--accent);border:1px solid #37654f;padding:6px 10px;border-radius:999px}
+h1{font-size:clamp(28px,7vw,42px);line-height:1.05;margin:10px 0}
+p{color:var(--muted);line-height:1.5}.panel{background:rgba(26,32,48,.94);border:1px solid var(--line);border-radius:20px;padding:20px;margin:16px 0;box-shadow:0 12px 35px #0003}
+.kicker{font-size:12px;text-transform:uppercase;letter-spacing:1.5px;color:var(--muted);font-weight:700}
+.note{font-size:clamp(72px,20vw,112px);font-weight:800;line-height:1;margin:12px 0 4px;text-align:center}
+.frequency{text-align:center;color:var(--muted);font-variant-numeric:tabular-nums}
+.status{text-align:center;margin-top:14px;color:var(--accent);font-weight:650;min-height:24px}
+button{border:0;border-radius:14px;padding:15px 18px;font-size:16px;font-weight:750;cursor:pointer}
+.primary{background:var(--accent);color:#102019;width:100%;margin-top:12px}
+.secondary{background:#2a3448;color:var(--text);width:100%;margin-top:10px}
+button:disabled{opacity:.45;cursor:not-allowed}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:14px}
+.string{background:#222b3d;border:1px solid var(--line);border-radius:14px;padding:13px 8px;text-align:center}
+.string strong{display:block;font-size:24px}.string span{font-size:12px;color:var(--muted)}
+.tip{font-size:14px;background:#252b35;border-left:3px solid var(--warn);padding:12px 14px;border-radius:8px;color:#e8dfc9;line-height:1.45}
+.steps{padding-left:20px;color:var(--muted);line-height:1.7}
+footer{font-size:12px;color:#8994a8;text-align:center;margin-top:25px}
+@media(min-width:600px){.grid{grid-template-columns:repeat(6,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand">🎸 GUITAR COACH</div><div class="tag">FIRST BUILD · V0.1</div></header>
+<div class="kicker">Milestone 01</div>
+<h1>Hear your guitar.<br>Find the note.</h1>
+<p>Start with one open string on your Squier Strat. This first prototype listens through your iPhone microphone and estimates the note you play.</p>
+
+<section class="panel">
+  <div class="kicker" style="text-align:center">Detected note</div>
+  <div class="note" id="note">—</div>
+  <div class="frequency" id="frequency">Waiting for microphone</div>
+  <div class="status" id="status">Tap start, then pluck one string.</div>
+  <button class="primary" id="start">Start listening</button>
+  <button class="secondary" id="stop" disabled>Stop listening</button>
+</section>
+
+<section class="panel">
+  <div class="kicker">Standard guitar tuning · thickest to thinnest</div>
+  <div class="grid">
+    <div class="string"><span>6 · Low E</span><strong>E₂</strong><span>82.4 Hz</span></div>
+    <div class="string"><span>5 · A</span><strong>A₂</strong><span>110.0 Hz</span></div>
+    <div class="string"><span>4 · D</span><strong>D₃</strong><span>146.8 Hz</span></div>
+    <div class="string"><span>3 · G</span><strong>G₃</strong><span>196.0 Hz</span></div>
+    <div class="string"><span>2 · B</span><strong>B₃</strong><span>246.9 Hz</span></div>
+    <div class="string"><span>1 · High E</span><strong>E₄</strong><span>329.6 Hz</span></div>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="kicker">Your first test</div>
+  <ol class="steps">
+    <li>Hold the guitar comfortably, with your left hand away from the strings.</li>
+    <li>Put your iPhone fairly close to the guitar, in a quiet room.</li>
+    <li>Tap <b>Start listening</b> and allow microphone access.</li>
+    <li>Pluck just the thickest string once: the low E string.</li>
+    <li>Let it ring, then try the other strings one at a time.</li>
+  </ol>
+  <div class="tip"><b>Good to know:</b> An unplugged electric guitar is quiet. If the app struggles to hear it, move the phone closer and pluck a little more firmly. This prototype is an experiment, not yet a precision tuner.</div>
+</section>
+<footer>Audio is analyzed in this browser session; this prototype does not upload or save microphone audio. Microphone access generally requires a secure HTTPS page.</footer>
+</main>
+<script>
+(() => {
+  const noteEl=document.getElementById('note'), freqEl=document.getElementById('frequency');
+  const statusEl=document.getElementById('status'), startBtn=document.getElementById('start'), stopBtn=document.getElementById('stop');
+  let stream=null, audioContext=null, analyser=null, source=null, raf=null, buffer=null, lastUpdate=0;
+  const names=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+  function autoCorrelate(buf,sampleRate){
+    let rms=0; for(let i=0;i<buf.length;i++) rms+=buf[i]*buf[i];
+    rms=Math.sqrt(rms/buf.length); if(rms<0.008) return -1;
+    let start=0,end=buf.length-1;
+    const threshold=0.15;
+    for(let i=0;i<buf.length/2;i++){if(Math.abs(buf[i])<threshold){start=i;break;}}
+    for(let i=1;i<buf.length/2;i++){if(Math.abs(buf[buf.length-i])<threshold){end=buf.length-i;break;}}
+    const size=end-start; if(size<32) return -1;
+    const data=buf.slice(start,end);
+    const correlations=new Float32Array(size);
+    for(let lag=0;lag<size;lag++){
+      let sum=0; for(let i=0;i<size-lag;i++) sum+=data[i]*data[i+lag];
+      correlations[lag]=sum;
+    }
+    let dip=0; while(dip+1<size && correlations[dip]>correlations[dip+1]) dip++;
+    let best=-1,bestVal=-1;
+    for(let lag=dip;lag<size;lag++){
+      if(correlations[lag]>bestVal){bestVal=correlations[lag];best=lag;}
+    }
+    if(best<=0) return -1;
+    let better=best;
+    if(best>0 && best<size-1){
+      const x1=correlations[best-1],x2=correlations[best],x3=correlations[best+1];
+      const a=(x1+x3-2*x2)/2, b=(x3-x1)/2;
+      if(a) better=best-b/(2*a);
+    }
+    const frequency=sampleRate/better;
+    return frequency>55 && frequency<1000 ? frequency : -1;
+  }
+  function draw(){
+    if(!analyser) return;
+    analyser.getFloatTimeDomainData(buffer);
+    const hz=autoCorrelate(buffer,audioContext.sampleRate);
+    const now=performance.now();
+    if(hz>0 && now-lastUpdate>90){
+      lastUpdate=now;
+      const midi=Math.round(69+12*Math.log2(hz/440));
+      const name=names[(midi%12+12)%12], octave=Math.floor(midi/12)-1;
+      noteEl.textContent=name+octave;
+      freqEl.textContent=hz.toFixed(1)+' Hz';
+      statusEl.textContent='I hear a note. Let it ring, then try another string.';
+    } else if(hz<0 && now-lastUpdate>700){
+      statusEl.textContent='Listening… pluck one string clearly.';
+    }
+    raf=requestAnimationFrame(draw);
+  }
+  async function start(){
+    try{
+      if(!navigator.mediaDevices?.getUserMedia) throw new Error('This browser or page cannot access the microphone. Open the app from an HTTPS address in Safari.');
+      stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+      audioContext=new (window.AudioContext||window.webkitAudioContext)();
+      await audioContext.resume();
+      analyser=audioContext.createAnalyser(); analyser.fftSize=8192; analyser.smoothingTimeConstant=0;
+      source=audioContext.createMediaStreamSource(stream); source.connect(analyser);
+      buffer=new Float32Array(analyser.fftSize);
+      startBtn.disabled=true; stopBtn.disabled=false;
+      statusEl.textContent='Microphone on. Pluck one string.';
+      draw();
+    }catch(err){statusEl.textContent=err.message||'Could not start microphone.';}
+  }
+  function stop(){
+    if(raf) cancelAnimationFrame(raf); raf=null;
+    if(stream) stream.getTracks().forEach(t=>t.stop());
+    if(audioContext) audioContext.close();
+    stream=null; audioContext=null; analyser=null; source=null;
+    startBtn.disabled=false; stopBtn.disabled=true;
+    statusEl.textContent='Stopped. Tap start when you are ready.';
+  }
+  startBtn.addEventListener('click',start); stopBtn.addEventListener('click',stop);
+})();
+</script>
+</body>
+</html>
